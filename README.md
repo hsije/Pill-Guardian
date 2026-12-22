@@ -41,26 +41,25 @@
 
 ```
 pill-guardian-repo/
-├── app/
-│   ├── main.py        # 应用入口：UI、按钮、相机、识别→判定→播报→确认主流程
-│   ├── pillcore.py    # 纯 stdlib 决策引擎：服药计划、时段、效期提取、判定、台账
-│   ├── app.yaml       # 应用元信息
-│   └── icon.png
+├── app/                    # 直接拷到板端 /maixapp/apps/pill_guardian/ 即可运行
+│   ├── main.py             # 应用入口：UI、按钮、相机、识别→判定→播报→确认主流程
+│   ├── pillcore.py         # 纯 stdlib 决策引擎：服药计划、时段、效期提取、判定、台账
+│   ├── app.yaml            # 应用元信息
+│   ├── icon.png
+│   ├── map_demos/          # MAP 凭证与模型调用（config/vision/speech/map_http/devsig 等）
+│   └── device/             # 板级音频/相机封装（cam2_audio.py 等）
 ├── tools/
-│   ├── bench.py       # 模型调用耗时/成功率基准
+│   ├── bench.py            # 模型调用耗时/成功率基准
 │   └── mic_asr_test.py
 └── README.md
 ```
 
-板端完整应用目录为 `/maixapp/apps/pill_guardian/`，除上述文件外还依赖板子上预置的：
-
-- `map_demos/`：MAP 凭证与模型调用（`config.py`、`vision.py`、`speech.py`、`map_http.py`、`devsig.py` 等），其中 `map_http.py` 使用了系统 CA 证书包 `ssl.create_default_context(cafile='/etc/ssl/certs/ca-certificates.crt')`；
-- `device/`：板级音频封装（`cam2_audio.py`：24 kHz 播放、48 kHz→24 kHz 抽取、流式 WAV 解码等）。
+`map_demos/map_http.py` 在原始演示代码基础上做了 CA 加固：显式使用系统证书包 `ssl.create_default_context(cafile='/etc/ssl/certs/ca-certificates.crt')`，避免板端偶发的 `CERTIFICATE_VERIFY_FAILED`。
 
 ## 部署与运行
 
-1. 将 `app/` 中的文件拷到板端 `/maixapp/apps/pill_guardian/`，并保留板端原有的 `map_demos/`、`device/`；
-2. 准备家人参考音色：`/root/pill_guardian/ref_family.wav`；
+1. 将 `app/` 中的全部内容拷到板端 `/maixapp/apps/pill_guardian/`（含 `device/`、`map_demos/`）；
+2. 准备家人参考音色：`/root/pill_guardian/ref_family.wav`（不上传仓库）；
 3. 准备 MAP 凭证（环境变量 `MODELBEST_API_KEY` 或设备绑定凭证 `/root/.config/modelbest/binding.json`）；
 4. 运行应用（板端）：
    ```bash
