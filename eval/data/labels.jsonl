@@ -1,0 +1,17 @@
+{"photo": "drug_0.jpg", "name": "硝苯地平缓释片", "expiry": null, "batch": null, "expected_state": "NEED_BACK", "side": "front"}
+{"photo": "drug_1.jpg", "name": "消渴丸", "expiry": null, "batch": null, "expected_state": "NEED_BACK", "side": "front"}
+{"photo": "drug_2.jpg", "name": null, "expiry": "2027-10", "batch": "22510201", "expected_state": "NEED_FRONT", "side": "back"}
+{"photo": "drug_3.jpg", "name": "盐酸二甲双胍肠溶片", "expiry": null, "batch": null, "expected_state": "NEED_BACK", "side": "front"}
+{"photo": "drug_4.jpg", "name": null, "expiry": "2025-06", "batch": "23072411", "expected_state": "EXPIRED_BLOCK", "side": "back"}
+{"photo": "drug_5.jpg", "name": null, "expiry": "2027-10", "batch": "20241142", "expected_state": "NEED_FRONT", "side": "back"}
+{"photo": "drug_6.jpg", "name": "阿司匹林肠溶片", "expiry": null, "batch": null, "expected_state": "NEED_BACK", "side": "front"}
+{"photo": "drug_7.jpg", "name": "消渴丸", "expiry": null, "batch": null, "expected_state": "NEED_BACK", "side": "front"}
+{"photo": "drug_8.jpg", "name": "硝苯地平缓释片", "expiry": null, "batch": null, "expected_state": "NEED_BACK", "side": "front"}
+{"photo": "drug_9.jpg", "name": null, "expiry": null, "batch": null, "expected_state": "NEED_FRONT", "side": "front"}
+{"photo": "drug_10.jpg", "name": "消渴丸", "expiry": "2028-03", "batch": "F33070", "expected_state": "OK_PASS", "side": "back"}
+{"photo": "drug_11.jpg", "name": null, "expiry": "2027-10", "batch": "25102211", "expected_state": "NEED_FRONT", "side": "back"}
+{"photo": "drug_12.jpg", "name": "卡托普利片", "expiry": "2027-10", "batch": null, "expected_state": "OK_PASS", "side": "front"}
+{"photo": "drug_13.jpg", "name": "深海鱼油胶囊", "expiry": "2028-07", "batch": null, "expected_state": "SUPPLEMENT_PASS", "side": "back"}
+{"photo": "drug_14.jpg", "name": "深海鱼油胶囊", "expiry": null, "batch": null, "expected_state": "NEED_BACK", "side": "front"}
+{"photo": "drug_15.jpg", "name": null, "expiry": "2028-01", "batch": "GT9026N6002", "expected_state": "NEED_FRONT", "side": "back"}
+{"photo": "drug_16.jpg", "name": "氨糖软骨素钙片", "expiry": null, "batch": null, "expected_state": "NEED_BACK", "side": "front"}

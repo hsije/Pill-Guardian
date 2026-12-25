@@ -1,11 +1,11 @@
 id: pill_guardian
 name: Pill Guardian
 name[zh]: 药盒管家
-version: 1.0.0
+version: 2.0.0
 icon: icon.png
 author: PineaCAM MiniCPM Hackathon
-desc: "Bottle check with MiniCPM-V/OCR: expiry, wrong drug, dose schedule, family-voice reminders"
-desc[zh]: "药盒管家：认药、查过期、按早中晚时段核对服药计划，家人克隆声音提醒，双重确认留痕"
+desc: "Pill Guardian 2.0: cabinet check, ingredient duplicate warning, dose check, visit sheet"
+desc[zh]: "药盒管家 2.0：药箱体检、成分查重、每顿核对、家人克隆声音、就诊药历"
 files:
   - app.yaml
   - main.py

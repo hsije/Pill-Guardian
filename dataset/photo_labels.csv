@@ -1,0 +1,3 @@
+photo,drug,name_visible,spec,batch,expiry,production_date,ingredients,is_supplement,face,light,expected_state,note
+photos/感冒灵颗粒_front_day_01.jpg,感冒灵颗粒,1,10g×9袋,F33070,2028-03,2026-01-08,对乙酰氨基酚:200mg;马来酸氯苯那敏:2mg;咖啡因:4mg,0,front,day,NEED_BACK,示例行-正式采集时删
+photos/感冒灵颗粒_back_day_01.jpg,感冒灵颗粒,0,10g×9袋,F33070,2028-03,2026-01-08,,0,back,day,NEED_FRONT,示例行-正式采集时删

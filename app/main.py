@@ -7,6 +7,7 @@
 """
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -19,9 +20,13 @@ from maix import app, display, image, touchscreen  # noqa: E402
 from pillcore import (decide, find_drug_name, load_taken, mark_taken, pending_drugs,
                       schedule_check, slot_for_hour, SLOTS)  # noqa: E402
 
+import cabinet  # noqa: E402  v2: 药箱体检 / 成分查重
+import visit_sheet  # noqa: E402  v2: 就诊药历
+
 STATE_DIR = Path("/root/pill_guardian")
 REF_WAV = STATE_DIR / "ref_family.wav"
 LOG = STATE_DIR / "app_log.jsonl"
+CABINET = STATE_DIR / "cabinet.jsonl"
 BUSY = "/maixapp/modelbest/run/busy"
 FONT = "/maixapp/share/font/SourceHanSansCN-Regular.otf"
 COL_BG = image.Color(16, 20, 28)
@@ -179,8 +184,79 @@ class Guard:
 
 STRUCT_PROMPT = ("请从药瓶标签照片中提取信息，只输出一个JSON对象，不要解释：字段 "
                  "name(药品通用名), spec(规格), manufacturer(生产企业), approval(批准文号), "
-                 "batch(产品批号), production_date(生产日期), expiry(有效期至), dosage(用法用量要点)。"
+                 "batch(产品批号), production_date(生产日期), expiry(有效期至), dosage(用法用量要点), "
+                 "ingredients(标签【成份】一栏的有效成分数组，每项含 name 与 dose 两个字段；"
+                 "只列有效成分、不含辅料；标签上没有【成份】一栏就填空数组[]，不要根据药名猜)。"
                  "看不清填\"看不清\"，不要猜测。")
+
+
+def split_ocr_struct(text):
+    """把 raw（OCR 全文 + VLM JSON）拆成 (OCR 文本, JSON 对象)；抠不到 JSON 就 (text, {})。"""
+    text = text or ""
+    i = text.find("{")
+    while i != -1:
+        depth = 0
+        for j in range(i, len(text)):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(text[i:j + 1])
+                    except Exception:
+                        break
+                    return text[:i], obj if isinstance(obj, dict) else {}
+        i = text.find("{", i + 1)
+    return text, {}
+
+
+def _clean_ingredients(value):
+    out = []
+    if isinstance(value, list):
+        for x in value:
+            if isinstance(x, dict):
+                n = str(x.get("name") or "").strip()
+                if n and n not in ("看不清", "不清楚", "无", "未知"):
+                    out.append({"name": n, "dose": str(x.get("dose") or "").strip()})
+            elif isinstance(x, str) and x.strip():
+                out.append({"name": x.strip(), "dose": ""})
+    return out
+
+
+def cabinet_record(d, raw):
+    """一次判定 + 原始识别文本 → 一条药箱档案；没药名返回 None。
+
+    VLM 给的 ingredients 必须能在 OCR 原文里找到（防模型套示例 / 幻觉），
+    否则丢掉、改用 OCR 的【成份】段解析；都没有就留空（不猜）。
+    """
+    if not d.get("drug"):
+        return None
+    ocr_text, struct = split_ocr_struct(raw)
+    ings = _clean_ingredients(struct.get("ingredients"))
+    if ings:
+        flat = re.sub(r"\s+", "", ocr_text)
+        ings = [x for x in ings
+                if x["name"] in ocr_text or cabinet.norm_ingredient(x["name"]) in flat.lower()]
+    if not ings:
+        ings = cabinet.extract_ingredients(ocr_text)
+    return {"name": d["drug"], "expiry": d.get("expiry"), "batch": d.get("batch"),
+            "ingredients": ings, "scanned_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "raw_text": (raw or "")[:2000]}
+
+
+def save_cabinet_record(d, raw):
+    """upsert 一条药箱档案并刷新当天体检报告；返回 (在册数, audit) 或 None。"""
+    crec = cabinet_record(d, raw)
+    if not crec:
+        return None
+    recs = cabinet.load_records(str(CABINET))
+    cabinet.upsert_record(recs, crec)
+    cabinet.save_records(str(CABINET), recs)
+    a = cabinet.audit(recs, today=time.strftime("%Y-%m-%d"))
+    (STATE_DIR / f"report_{time.strftime('%Y%m%d')}.md").write_text(
+        cabinet.render_report(a), encoding="utf-8")
+    return len(recs), a
 
 
 def merged_evidence(key, new_text):
@@ -215,11 +291,11 @@ class UI:
 
     # ---------- layout ----------
     def buttons(self):
-        bw, bh = (self.w - 60) // 2, 56
+        bw, bh = (self.w - 80) // 3, 56
         x0, y0 = 20, self.h - 2 * bh - 44
-        labels = ["播报", "核对", "连续扫描", "退出"]
-        return [(x0 + (i % 2) * (bw + 20), y0 + (i // 2) * (bh + 12), bw, bh, labels[i])
-                for i in range(4)]
+        labels = ["播报", "核对", "体检", "连续扫描", "药历", "退出"]
+        return [(x0 + (i % 3) * (bw + 20), y0 + (i // 3) * (bh + 12), bw, bh, labels[i])
+                for i in range(6)]
 
     def draw(self):
         img = image.Image(self.w, self.h)
@@ -347,6 +423,12 @@ def run_once(ui, continuous=False):
             ui.last = d
             rec = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "slot": slot,
                    "jpeg_bytes": len(jpeg), "decision": d}
+            # v2: 每次核对也记入药箱档案（有药名才记）
+            try:
+                if save_cabinet_record(d, raw):
+                    rec["cabinet"] = True
+            except Exception as e:
+                rec["cabinet_fail"] = repr(e)[:80]
             ui.tick(f"{d['state']} 播报中…")
             with open(BUSY, "w") as f:
                 f.write(str(os.getpid()))  # keep OTA away while speaking
@@ -405,12 +487,74 @@ def do_announce(ui):
         release_device(ui)
 
 
+def run_cabinet(ui):
+    """v2 药箱体检（按一次 = 扫一盒）：识别 → 入药箱档案 → 刷新体检报告。"""
+    global G
+    hold_device(ui)
+    try:
+        if G is None:
+            try:
+                G = Guard()
+            except Exception as e:
+                ui.tick(f"凭证不可用: {repr(e)[:60]}")
+                time.sleep(2)
+                return
+        ui.tick("体检：请把药盒对准镜头…")
+        try:
+            jpeg = G.capture(on_tick=lambda s: ui.tick(s))
+        except Exception as e:
+            ui.tick(f"相机失败: {repr(e)[:60]}")
+            time.sleep(2)
+            return
+        open(STATE_DIR / "last.jpg", "wb").write(jpeg)
+        ui.tick("识别中…")
+        try:
+            raw = G.read(jpeg)
+        except Exception as e:
+            ui.tick(f"模型调用失败: {repr(e)[:50]}")
+            time.sleep(1)
+            return
+        key = find_drug_name(raw)[0]
+        d = decide(merged_evidence(key, raw), "", expected_name=None)
+        ui.last = d
+        try:
+            got = save_cabinet_record(d, raw)
+        except Exception as e:
+            ui.tick(f"写药箱失败: {repr(e)[:60]}")
+            return
+        if got:
+            n, a = got
+            ui.tick(f"在册{n} 过期{len(a['expired'])} 近效期{len(a['near_expiry'])} "
+                    f"重复{len(a['overlaps'])} 缺效期{len(a['missing_expiry'])}")
+        else:
+            ui.tick(f"{d['state']} · 没认出药名，未入药箱")
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "mode": "cabinet",
+                                "jpeg_bytes": len(jpeg), "decision": d},
+                               ensure_ascii=False) + "\n")
+    finally:
+        release_device(ui)
+
+
+def do_visit_sheet(ui):
+    """v2 药历：把本地台账 + 判定日志汇成一页《就诊用药记录》。"""
+    md = visit_sheet.build_visit_sheet(
+        visit_sheet.load_jsonl(str(STATE_DIR / "dose_ledger.jsonl")),
+        visit_sheet.load_jsonl(str(LOG)),
+        days=7, today=time.strftime("%Y-%m-%d"))
+    p = STATE_DIR / f"visit_{time.strftime('%Y%m%d')}.md"
+    p.write_text(md, encoding="utf-8")
+    ui.tick(f"药历已生成 {p.name}")
+
+
 def main():
     STATE_DIR.mkdir(exist_ok=True)
     ui = UI()
     ui.draw()
     actions = {"播报": lambda: do_announce(ui), "核对": lambda: run_once(ui),
-               "连续扫描": lambda: run_once(ui, continuous=True), "退出": lambda: None}
+               "体检": lambda: run_cabinet(ui),
+               "连续扫描": lambda: run_once(ui, continuous=True),
+               "药历": lambda: do_visit_sheet(ui), "退出": lambda: None}
     while not app.need_exit():
         ui.draw()
         hit = ui.poll(actions)

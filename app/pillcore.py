@@ -91,31 +91,57 @@ def schedule_check(name, slot, taken):
                 f"这个先放一放，{name}是{where}吃的药，现在这个时间不用吃。")
     return None
 
-DATE_RE = re.compile(r"(20\d{2})\s*[.\-/年]\s*(0?[1-9]|1[0-2])\s*(?:[.\-/月]\s*(0?[1-9]|[12]\d|3[01]))?")
+DATE_RE = re.compile(r"(20\d{2})\s*[.\-/年]\s*(1[0-2]|0?[1-9])\s*(?:[.\-/月]\s*([12]\d|3[01]|0?[1-9]))?")
 COMPACT_RE = re.compile(r"(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])")
 YM_RE = re.compile(r"(20\d{2})[.\-/](0[1-9]|1[0-2])(?![0-9])")
 BATCH_RE = re.compile(r"(?:批号|批次)[^\dA-Za-z]*([A-Za-z0-9]{6,})")
+EXP_KW_RE = re.compile(r"有效期|失效期|失效日期|expiry|\bexp\b", re.I)
+PROD_KW_RE = re.compile(r"生产日期|生产批号|批号|生产|production|batch|mfg|mfd", re.I)
+
+
+def _date_allowed(text, pos):
+    """行内日期前面最近的关键词是「生产日期 / 批号」→ 这个日期不是效期。
+
+    否则 OCR 把「有效期至 2027.」读残时，会把生产日期 2025.1 当成效期 → 误报过期。
+    """
+    ls = text.rfind("\n", 0, pos) + 1
+    le = text.find("\n", pos)
+    line = text[ls: le if le != -1 else len(text)]
+    pre = line[: pos - ls]
+    exp = max((m.end() for m in EXP_KW_RE.finditer(pre)), default=-1)
+    prod = max((m.end() for m in PROD_KW_RE.finditer(pre)), default=-1)
+    if exp > prod:
+        return True
+    if prod > exp:
+        return False
+    return not PROD_KW_RE.search(line)
 
 
 def extract_expiry(text):
     """Return (year, month) of the LAST plausible expiry-like date, or None.
 
-    Label backs list production then expiry, so the latest date is expiry.
+    v2: 不再无条件取「最大日期」—— 同行「生产日期 / 批号」后面的日期不算效期。
+    没有关键词的行仍按旧规则接受（兼容 OCR 没把关键词读出来的情况）。
     """
+    text = text or ""
     found = []
-    for m in COMPACT_RE.finditer(text or ""):
-        found.append((int(m.group(1)), int(m.group(2))))
-    for m in YM_RE.finditer(text or ""):
-        found.append((int(m.group(1)), int(m.group(2))))
-    for m in DATE_RE.finditer(text or ""):
-        found.append((int(m.group(1)), int(m.group(2))))
-    found = [d for d in found if 2020 <= d[0] <= 2035]
+    for m in COMPACT_RE.finditer(text):
+        found.append(((int(m.group(1)), int(m.group(2))), m.start()))
+    for m in YM_RE.finditer(text):
+        found.append(((int(m.group(1)), int(m.group(2))), m.start()))
+    for m in DATE_RE.finditer(text):
+        found.append(((int(m.group(1)), int(m.group(2))), m.start()))
+    found = [d for d, p in found if 2020 <= d[0] <= 2035 and _date_allowed(text, p)]
     return max(found) if found else None
 
 
 def extract_batch(text):
-    m = BATCH_RE.search(text or "")
-    return m.group(1) if m else None
+    """批号至少要带一个数字：否则会把 STRUCT JSON 里的 production_date 当成批号。"""
+    for m in BATCH_RE.finditer(text or ""):
+        v = m.group(1)
+        if re.search(r"\d", v):
+            return v
+    return None
 
 
 def find_drug_name(text):
@@ -142,11 +168,39 @@ def find_drug_name(text):
     return None, None
 
 
+def strip_struct_json(text):
+    """把拼进 OCR 文本末尾的 VLM JSON 块（{...}）去掉，只留 OCR 原文。"""
+    text = text or ""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] == "{":
+            depth, j, ok = 0, i, False
+            while j < n:
+                if text[j] == "{":
+                    depth += 1
+                elif text[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        ok = True
+                        break
+                j += 1
+            if ok:
+                i = j + 1
+                continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def decide(ocr_text, struct_text, expected_name=None, today=None):
     today = today or date.today()
     full = (ocr_text or "") + "\n" + (struct_text or "")
     name, _core = find_drug_name(full)
-    expiry = extract_expiry(full)
+    # v2: 效期只信 OCR 原文 —— VLM 的日期字段会幻觉（实测 drug_12 把日期编成 2025.12.25）。
+    # bench 风格（struct_text 单独传）用 ocr_text；app 风格（ocr_text 里拼了 JSON）先剥掉 JSON。
+    expiry_src = ocr_text if struct_text else strip_struct_json(ocr_text)
+    expiry = extract_expiry(expiry_src)
     batch = extract_batch(full)
     rec = {"drug": name, "expiry": f"{expiry[0]}-{expiry[1]:02d}" if expiry else None,
            "batch": batch, "expected": expected_name}

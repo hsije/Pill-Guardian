@@ -1,0 +1,3 @@
+case_id,scenario,photos,slot,taken_before,expected_state,actual_state,elapsed_s,note
+s01,correct,photos/消渴丸_front_indoor_01.jpg;photos/消渴丸_back_indoor_01.jpg,morning,,OK_PASS,,,示例行
+s02,wrong_drug,photos/阿司匹林肠溶片_front_indoor_01.jpg,morning,,OFF_TIME,,,示例行
